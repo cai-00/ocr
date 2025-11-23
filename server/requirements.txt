@@ -1,0 +1,8 @@
+pip install paddlepaddle==2.5.1 -f https://www.paddlepaddle.org.cn/whl/windows/mkl/avx/stable.html
+
+pip install paddleocr==2.6.0.1 --no-deps
+
+pip install numpy==1.26.4
+pip install shapely==1.8.5.post1
+pip install opencv-python
+pip install pillow

@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>OCR Demo 前端 - PaddleOCR + FastAPI</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", "PingFang SC", sans-serif;
+      background: #f5f5f5;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      justify-content: center;
+      align-items: flex-start;
+      min-height: 100vh;
+    }
+    .container {
+      margin-top: 24px;
+      width: 1100px;
+      background: #ffffff;
+      box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+      border-radius: 12px;
+      padding: 20px 24px 28px;
+      box-sizing: border-box;
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      grid-gap: 18px;
+    }
+    h1 {
+      grid-column: 1 / -1;
+      font-size: 22px;
+      margin: 0 0 8px;
+    }
+    .sub {
+      grid-column: 1 / -1;
+      font-size: 13px;
+      color: #666;
+      margin-bottom: 16px;
+    }
+    .panel {
+      border: 1px solid #eee;
+      border-radius: 10px;
+      padding: 12px 14px 14px;
+      box-sizing: border-box;
+      background: #fafafa;
+    }
+    .panel h2 {
+      font-size: 15px;
+      margin: 0 0 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .panel small {
+      font-size: 12px;
+      color: #999;
+    }
+    #previewCanvas {
+      width: 100%;
+      max-height: 600px;
+      border-radius: 8px;
+      background: #ddd;
+    }
+    .controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+    }
+    .controls input[type="file"] {
+      font-size: 13px;
+    }
+    button {
+      padding: 6px 14px;
+      font-size: 13px;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      background: #2563eb;
+      color: white;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+    }
+    button:disabled {
+      background: #9ca3af;
+      cursor: not-allowed;
+    }
+    .secondary {
+      background: #e5e7eb;
+      color: #111827;
+    }
+    .status {
+      font-size: 12px;
+      color: #4b5563;
+      margin-top: 4px;
+      min-height: 16px;
+    }
+    .status span.ok {
+      color: #16a34a;
+    }
+    .status span.err {
+      color: #dc2626;
+    }
+    .ocr-list {
+      max-height: 520px;
+      overflow-y: auto;
+      background: #fff;
+      border-radius: 8px;
+      border: 1px solid #eee;
+      padding: 8px;
+      box-sizing: border-box;
+      font-size: 13px;
+    }
+    .ocr-item {
+      padding: 6px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .ocr-item:nth-child(odd) {
+      background: #f9fafb;
+    }
+    .ocr-item:nth-child(even) {
+      background: #f3f4f6;
+    }
+    .ocr-item strong {
+      margin-right: 8px;
+      font-weight: 600;
+    }
+    .ocr-item small {
+      color: #6b7280;
+    }
+    .ocr-item:hover {
+      background: #e5f0ff;
+    }
+    .time-box {
+      font-size: 12px;
+      color: #374151;
+      display: flex;
+      gap: 12px;
+      align-items: center;
+    }
+    .badge {
+      display: inline-block;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 11px;
+      background: #e5e7eb;
+      color: #374151;
+    }
+    .badge.green {
+      background: #dcfce7;
+      color: #166534;
+    }
+    .badge.blue {
+      background: #dbeafe;
+      color: #1d4ed8;
+    }
+    .tips {
+      font-size: 11px;
+      color: #9ca3af;
+      margin-top: 4px;
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <h1>OCR 前端 Demo（PaddleOCR + FastAPI）</h1>
+  <div class="sub">
+    左侧：图片预览 + 检测框叠加展示；右侧：识别文本列表与耗时信息。  
+    当前服务端地址默认：<code>http://127.0.0.1:8000/ocr</code>。
+  </div>
+
+  <!-- 左侧：图片 & 画框 -->
+  <div class="panel">
+    <h2>
+      图片预览 & 检测框
+      <small>上传后可在图上看到识别出的文字框</small>
+    </h2>
+    <div class="controls">
+      <input type="file" id="fileInput" accept="image/*" />
+      <button id="btnPreview" class="secondary">预览图片</button>
+      <button id="btnOcr">上传并识别</button>
+    </div>
+    <div class="status" id="statusText"></div>
+    <canvas id="previewCanvas"></canvas>
+    <div class="tips">提示：先选择图片 → 点击“预览图片” → 再点击“上传并识别”。</div>
+  </div>
+
+  <!-- 右侧：识别结果 -->
+  <div class="panel">
+    <h2>
+      OCR 识别结果
+      <small>点击某一项，会在图上高亮对应检测框</small>
+    </h2>
+    <div class="time-box">
+      <span>服务端耗时：<span id="timeSpan">-</span></span>
+      <span class="badge blue">PP-OCRv4</span>
+    </div>
+    <div class="ocr-list" id="ocrList">
+      <div class="tips">还没有识别结果，请先上传图片并点击“上传并识别”。</div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // === 配置：后端 OCR 接口地址 ===
+  const OCR_ENDPOINT = "http://127.0.0.1:8000/ocr";
+
+  const fileInput = document.getElementById("fileInput");
+  const btnPreview = document.getElementById("btnPreview");
+  const btnOcr = document.getElementById("btnOcr");
+  const statusText = document.getElementById("statusText");
+  const timeSpan = document.getElementById("timeSpan");
+  const ocrList = document.getElementById("ocrList");
+  const canvas = document.getElementById("previewCanvas");
+  const ctx = canvas.getContext("2d");
+
+  let currentImage = new Image();
+  let currentImageLoaded = false;
+  let scaleX = 1, scaleY = 1;
+  let lastOcrBoxes = []; // 保存 box + 文本，方便点击时高亮
+
+  // 工具函数：设置状态栏文本
+  function setStatus(msg, type = "info") {
+    if (!msg) {
+      statusText.textContent = "";
+      return;
+    }
+    const span = document.createElement("span");
+    span.textContent = msg;
+    if (type === "ok") span.className = "ok";
+    if (type === "err") span.className = "err";
+    statusText.innerHTML = "";
+    statusText.appendChild(span);
+  }
+
+  // 加载 & 预览图片
+  btnPreview.addEventListener("click", () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      setStatus("请先选择一张图片。", "err");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = function (e) {
+      currentImage.onload = function () {
+        currentImageLoaded = true;
+        drawImageToCanvas();
+        setStatus("图片已加载，可以开始识别。", "ok");
+      };
+      currentImage.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  });
+
+  // 把图片画到 canvas，并记录缩放比例
+  function drawImageToCanvas(highlightIndex = -1) {
+    if (!currentImageLoaded) return;
+    const maxWidth = 600;
+    const maxHeight = 600;
+    let imgW = currentImage.width;
+    let imgH = currentImage.height;
+    let ratio = Math.min(maxWidth / imgW, maxHeight / imgH, 1);
+    canvas.width = imgW * ratio;
+    canvas.height = imgH * ratio;
+    scaleX = ratio;
+    scaleY = ratio;
+
+    // 绘制图片
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(currentImage, 0, 0, canvas.width, canvas.height);
+
+    // 绘制检测框
+    if (lastOcrBoxes.length > 0) {
+      lastOcrBoxes.forEach((item, idx) => {
+        const box = item.box; // [[x1,y1], [x2,y2], [x3,y3], [x4,y4]]
+        const isHighlight = idx === highlightIndex;
+        const color = isHighlight ? "red" : "lime";
+        const lineWidth = isHighlight ? 3 : 2;
+
+        ctx.beginPath();
+        ctx.moveTo(box[0][0] * scaleX, box[0][1] * scaleY);
+        for (let i = 1; i < box.length; i++) {
+          ctx.lineTo(box[i][0] * scaleX, box[i][1] * scaleY);
+        }
+        ctx.closePath();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
+      });
+    }
+  }
+
+  // 上传并调用 OCR
+  btnOcr.addEventListener("click", async () => {
+    const file = fileInput.files && fileInput.files[0];
+    if (!file) {
+      setStatus("请先选择一张图片。", "err");
+      return;
+    }
+    setStatus("正在上传并识别，请稍候…");
+    btnOcr.disabled = true;
+
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+
+      const res = await fetch(OCR_ENDPOINT, {
+        method: "POST",
+        body: fd
+      });
+
+      if (!res.ok) {
+        throw new Error("请求失败，HTTP 状态码：" + res.status);
+      }
+
+      const data = await res.json();
+      renderOcrResult(data);
+      setStatus("识别完成。", "ok");
+    } catch (err) {
+      console.error(err);
+      setStatus("调用 OCR 接口失败：" + err.message, "err");
+    } finally {
+      btnOcr.disabled = false;
+    }
+  });
+
+  // 解析并展示 OCR 结果
+  function renderOcrResult(data) {
+    // data.result 结构来自 PaddleOCR：
+    // result: [ [ [ box, [text, score] ], [box2, [text2, score2]], ... ] ]
+    if (!data || !data.result || !Array.isArray(data.result) || data.result.length === 0) {
+      ocrList.innerHTML = "<div class='tips'>未从返回中解析到有效的 OCR 结果。</div>";
+      return;
+    }
+
+    const page = data.result[0]; // 只取第一页
+    if (!Array.isArray(page)) {
+      ocrList.innerHTML = "<div class='tips'>OCR 结果格式异常。</div>";
+      return;
+    }
+
+    // 保存以供绘制框使用
+    lastOcrBoxes = page.map(item => {
+      const box = item[0];         // 4 个点
+      const text = item[1][0];     // 文本
+      const score = item[1][1];    // 置信度
+      return { box, text, score };
+    });
+
+    // 渲染列表
+    ocrList.innerHTML = "";
+    lastOcrBoxes.forEach((item, idx) => {
+      const div = document.createElement("div");
+      div.className = "ocr-item";
+      div.innerHTML = `
+        <div>
+          <strong>${idx + 1}.</strong> ${escapeHtml(item.text)}
+        </div>
+        <div>
+          <small>score: ${(item.score * 100).toFixed(2)}%</small>
+        </div>
+      `;
+      div.addEventListener("click", () => {
+        // 点击某行时在图上高亮对应框
+        drawImageToCanvas(idx);
+      });
+      ocrList.appendChild(div);
+    });
+
+    // 显示时间
+    if (typeof data.time === "number") {
+      timeSpan.textContent = data.time.toFixed(3) + " s";
+    } else {
+      timeSpan.textContent = "-";
+    }
+
+    // 如果图片已经加载，则重新绘制一次叠加框
+    if (currentImageLoaded) {
+      drawImageToCanvas();
+    }
+
+  }
+
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  }
+</script>
+</body>
+</html>
